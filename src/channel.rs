@@ -9,12 +9,13 @@ pub struct ChannelRequest {
     pub recipient_channel: u32,
     pub request_type: String,
     pub want_reply: bool,
+    pub req_type: ChannelType,
 }
 
 #[derive(Debug)]
-pub enum ChannelOpenType {
+pub enum ChannelType {
     PtyReq {
-        term_env_value: String,
+        term_env_var: String,
         term_width_characters: u32,
         term_height_rows: u32,
         term_width_pixels: u32,
@@ -25,14 +26,14 @@ pub enum ChannelOpenType {
 
 #[derive(Debug)]
 pub struct ChannelOpenRequest {
-    pub channel_type: ChannelType,
+    pub channel_type: ChannelOpenType,
     pub sender_channel: u32,
     pub initial_window_size: u32,
     pub maximum_packet_size: u32,
 }
 
 #[derive(Debug)]
-pub enum ChannelType {
+pub enum ChannelOpenType {
     Session,
 }
 
@@ -49,11 +50,17 @@ impl Parse for ChannelRequest {
         let request_type = SshString::parse_mut(&mut src)?.to_string();
         let want_reply = if src.get_u8() == 0x01 { true } else { false };
 
+        let req_type = match request_type.as_str() {
+            "pty-req" => ChannelType::parse_mut(&mut src)?,
+            _ => todo!(),
+        };
+
         Ok((
             ChannelRequest {
                 recipient_channel,
                 request_type,
                 want_reply,
+                req_type,
             },
             0,
         ))
@@ -69,7 +76,7 @@ impl Parse for ChannelOpenRequest {
     {
         let mut src = src.clone();
 
-        let channel_type = ChannelType::parse_mut(&mut src)?;
+        let channel_type = ChannelOpenType::parse_mut(&mut src)?;
         let sender_channel = src.get_u32();
         let initial_window_size = src.get_u32();
         let maximum_packet_size = src.get_u32();
@@ -86,7 +93,7 @@ impl Parse for ChannelOpenRequest {
     }
 }
 
-impl Parse for ChannelOpenType {
+impl Parse for ChannelType {
     type Item = Bytes;
 
     fn parse(src: &Self::Item) -> anyhow::Result<(Self, usize)>
@@ -94,10 +101,29 @@ impl Parse for ChannelOpenType {
         Self: Sized,
     {
         let mut src = src.clone();
+
+        let term_env_var = SshString::parse_mut(&mut src)?.to_string();
+        let term_width_characters = src.get_u32();
+        let term_height_rows = src.get_u32();
+        let term_width_pixels = src.get_u32();
+        let term_height_pixels = src.get_u32();
+        let encoded_term_modes = SshString::parse_mut(&mut src)?.to_string();
+
+        Ok((
+            ChannelType::PtyReq {
+                term_env_var,
+                term_width_characters,
+                term_height_rows,
+                term_width_pixels,
+                term_height_pixels,
+                encoded_term_modes,
+            },
+            0,
+        ))
     }
 }
 
-impl Parse for ChannelType {
+impl Parse for ChannelOpenType {
     type Item = Bytes;
 
     fn parse(src: &Self::Item) -> anyhow::Result<(Self, usize)>
@@ -110,7 +136,7 @@ impl Parse for ChannelType {
 
         match method.to_string().as_str() {
             // TODO: parse -> parse_mutの導出が逆
-            "session" => Ok((ChannelType::Session, 7 + 4)),
+            "session" => Ok((ChannelOpenType::Session, 7 + 4)),
             e => Err(anyhow!("unsupported channel type {}", e)),
         }
     }

@@ -94,6 +94,8 @@ impl SshServer {
                 .context("failed to read binary packet for some reasons")??
                 .into();
 
+            let packet_cloned = packet.clone();
+
             if let Some(cipher) = self.cipher.as_mut() {
                 cipher.apply_keystream(&mut packet);
             }
@@ -142,14 +144,12 @@ impl SshServer {
                     self.auth_request(auth_req).await?;
                 }
                 MessageNumber::SSH_MSG_CHANNEL_OPEN => {
-                    let (channel_req, _) = ChannelOpenRequest::parse(&raw_msg.paylaod)?;
-                    println!("{:?}", channel_req);
-                    self.channel_open_confirm(&channel_req).await?;
+                    let (channel_open_req, _) = ChannelOpenRequest::parse(&raw_msg.paylaod)?;
+                    self.channel_open_confirm(&channel_open_req).await?;
                 }
                 MessageNumber::SSH_MSG_CHANNEL_REQUEST => {
                     let (channel_req, _) = ChannelRequest::parse(&raw_msg.paylaod)?;
-
-                    println!("{:#?}", channel_req);
+                    self.channel_open_request(&channel_req).await?;
                 }
                 _ => {
                     println!("{:#?}", raw_msg);
@@ -172,6 +172,18 @@ impl SshServer {
                 todo!()
             }
         }
+    }
+
+    pub async fn channel_open_request(&mut self, channel_req: &ChannelRequest) -> Result<()> {
+        let success_raw_msg = RawMessageBuilder::new(MessageNumber::SSH_MSG_CHANNEL_SUCCESS)
+            // クライアント側チャネル
+            .put_u32(0)
+            .build();
+
+        self.codec.send(success_raw_msg.to_bytes()).await?;
+        info!("send: SSH_MSG_CHANNEL_SUCCESS");
+
+        Ok(())
     }
 
     pub async fn channel_open_confirm(&mut self, channel_req: &ChannelOpenRequest) -> Result<()> {

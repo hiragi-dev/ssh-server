@@ -214,6 +214,7 @@ impl Decoder for EncryptedBinaryPacketCodec {
             }
             EncryptedBinaryPacketCodecState::Header => {
                 if src.remaining() < size_of::<u32>() + size_of::<u8>() {
+                    println!("========= {:?}", src);
                     return Ok(None);
                 }
 
