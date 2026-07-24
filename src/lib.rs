@@ -24,3 +24,6 @@ pub use auth::*;
 
 pub mod key;
 pub use key::*;
+
+pub mod channel;
+pub use channel::*;

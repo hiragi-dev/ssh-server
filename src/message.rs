@@ -1,3 +1,5 @@
+use std::net::IpAddr::V6;
+
 use anyhow::Result;
 use anyhow::anyhow;
 use tokio_util::bytes::BufMut;
@@ -41,6 +43,10 @@ pub enum MessageNumber {
     SSH_MSG_USERAUTH_FAILURE = 51,
     SSH_MSG_USERAUTH_SUCCESS = 52,
     SSH_MSG_USERAUTH_BANNER = 53,
+
+    SSH_MSG_CHANNEL_OPEN = 90,
+    SSH_MSG_CHANNEL_OPEN_CONFIRMATION = 91,
+    SSH_MSG_CHANNEL_REQUEST = 98,
 }
 
 impl TryFrom<u8> for MessageNumber {
@@ -58,7 +64,9 @@ impl TryFrom<u8> for MessageNumber {
             51 => Ok(Self::SSH_MSG_USERAUTH_FAILURE),
             52 => Ok(Self::SSH_MSG_USERAUTH_SUCCESS),
             53 => Ok(Self::SSH_MSG_USERAUTH_BANNER),
-            _ => Err(anyhow!("invalid message number")),
+            90 => Ok(Self::SSH_MSG_CHANNEL_OPEN),
+            98 => Ok(Self::SSH_MSG_CHANNEL_REQUEST),
+            n => Err(anyhow!("invalid message number: {}", n)),
         }
     }
 }
@@ -93,6 +101,11 @@ impl RawMessageBuilder {
 
     pub fn put(mut self, src: impl EncodeToBytesMut) -> Self {
         src.encode_to_bytes_mut(&mut self.paylaod);
+        self
+    }
+
+    pub fn put_u32(mut self, v: u32) -> Self {
+        self.paylaod.put_u32(v);
         self
     }
 

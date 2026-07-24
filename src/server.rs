@@ -18,10 +18,11 @@ use tokio_util::{
 use tracing::info;
 
 use crate::{
-    Algorithm, AuthMethod, AuthRequest, BinaryPacketProtocol, Cipher, Codec, EncodeToBytesMut,
-    EncryptedBinaryPacketCodec, EphemeralPublicKey, Identification, Kex, KexAlgorithm,
-    MessageNumber, Parse, RawMessage, RawMessageBuilder, ServiceRequest, SharedSecretKey,
-    SignatureAlgorithm, SigningKey, SshBytesMut, SshNameList, SshString, VerifyingKey,
+    Algorithm, AuthMethod, AuthRequest, BinaryPacketProtocol, ChannelOpenRequest, ChannelRequest,
+    Cipher, Codec, EncodeToBytesMut, EncryptedBinaryPacketCodec, EphemeralPublicKey,
+    Identification, Kex, KexAlgorithm, MessageNumber, Parse, RawMessage, RawMessageBuilder,
+    ServiceRequest, SharedSecretKey, SignatureAlgorithm, SigningKey, SshBytesMut, SshNameList,
+    SshString, VerifyingKey,
 };
 
 pub type Aes128Ctr128BE = ctr::Ctr128BE<aes::Aes128>;
@@ -140,8 +141,18 @@ impl SshServer {
                     let (auth_req, _) = AuthRequest::parse(&raw_msg.paylaod)?;
                     self.auth_request(auth_req).await?;
                 }
+                MessageNumber::SSH_MSG_CHANNEL_OPEN => {
+                    let (channel_req, _) = ChannelOpenRequest::parse(&raw_msg.paylaod)?;
+                    println!("{:?}", channel_req);
+                    self.channel_open_confirm(&channel_req).await?;
+                }
+                MessageNumber::SSH_MSG_CHANNEL_REQUEST => {
+                    let (channel_req, _) = ChannelRequest::parse(&raw_msg.paylaod)?;
+
+                    println!("{:#?}", channel_req);
+                }
                 _ => {
-                    println!("{:?}", raw_msg);
+                    println!("{:#?}", raw_msg);
                     todo!();
                 }
             }
@@ -163,9 +174,27 @@ impl SshServer {
         }
     }
 
-    pub async fn auth_request(&mut self, auth_req: AuthRequest) -> Result<()> {
-        println!("{:?}", auth_req);
+    pub async fn channel_open_confirm(&mut self, channel_req: &ChannelOpenRequest) -> Result<()> {
+        let confirm_raw_msg =
+            RawMessageBuilder::new(MessageNumber::SSH_MSG_CHANNEL_OPEN_CONFIRMATION)
+                // TODO: fix
+                // .put_u32(channel_req.sender_channel)
+                // クライアント側のチャンネル
+                .put_u32(channel_req.sender_channel)
+                .put_u32(2020)
+                .put_u32(channel_req.initial_window_size)
+                .put_u32(channel_req.maximum_packet_size)
+                // .put_ssh_string("desc")
+                // .put_ssh_string("jp")
+                .build();
 
+        self.codec.send(confirm_raw_msg.to_bytes()).await?;
+        info!("send: SSH_MSG_CHANNEL_OPEN_CONFIRMATION");
+
+        Ok(())
+    }
+
+    pub async fn auth_request(&mut self, auth_req: AuthRequest) -> Result<()> {
         match auth_req.method {
             AuthMethod::Password(plaintext_password) => {
                 if plaintext_password == "test" {
@@ -173,6 +202,7 @@ impl SshServer {
                         RawMessageBuilder::new(MessageNumber::SSH_MSG_USERAUTH_SUCCESS).build();
 
                     self.codec.send(accept.to_bytes()).await?;
+                    info!("send: SSH_MSG_USERAUTH_SUCCESS");
                 } else {
                     // let failure =
                     //     RawMessageBuilder::new(MessageNumber::SSH_MSG_USERAUTH_FAILURE).build();
