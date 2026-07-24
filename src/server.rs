@@ -94,8 +94,6 @@ impl SshServer {
                 .context("failed to read binary packet for some reasons")??
                 .into();
 
-            let packet_cloned = packet.clone();
-
             if let Some(cipher) = self.cipher.as_mut() {
                 cipher.apply_keystream(&mut packet);
             }
@@ -156,6 +154,7 @@ impl SshServer {
                     todo!();
                 }
             }
+            // }
         }
     }
 

@@ -46,6 +46,7 @@ pub enum MessageNumber {
 
     SSH_MSG_CHANNEL_OPEN = 90,
     SSH_MSG_CHANNEL_OPEN_CONFIRMATION = 91,
+    SSH_MSG_CHANNEL_DATA = 94,
     SSH_MSG_CHANNEL_REQUEST = 98,
     SSH_MSG_CHANNEL_SUCCESS = 99,
 }
@@ -66,6 +67,7 @@ impl TryFrom<u8> for MessageNumber {
             52 => Ok(Self::SSH_MSG_USERAUTH_SUCCESS),
             53 => Ok(Self::SSH_MSG_USERAUTH_BANNER),
             90 => Ok(Self::SSH_MSG_CHANNEL_OPEN),
+            94 => Ok(Self::SSH_MSG_CHANNEL_DATA),
             98 => Ok(Self::SSH_MSG_CHANNEL_REQUEST),
             99 => Ok(Self::SSH_MSG_CHANNEL_SUCCESS),
             n => Err(anyhow!("invalid message number: {}", n)),

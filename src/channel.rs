@@ -1,7 +1,7 @@
 use anyhow::anyhow;
 use tokio_util::bytes::{Buf, Bytes};
 
-use crate::{Parse, SshString};
+use crate::{Env, Parse, SshString};
 
 #[derive(Debug)]
 pub struct ChannelRequest {
@@ -22,6 +22,8 @@ pub enum ChannelType {
         term_height_pixels: u32,
         encoded_term_modes: String,
     },
+    Env(Env),
+    Shell,
 }
 
 #[derive(Debug)]
@@ -52,7 +54,9 @@ impl Parse for ChannelRequest {
 
         let req_type = match request_type.as_str() {
             "pty-req" => ChannelType::parse_mut(&mut src)?,
-            _ => todo!(),
+            "env" => ChannelType::Env(Env::parse_mut(&mut src)?),
+            "shell" => ChannelType::Shell,
+            e => unreachable!("{:?}", e),
         };
 
         Ok((
