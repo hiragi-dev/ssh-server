@@ -161,3 +161,9 @@ pub trait EncodeToBytesMut {
         buf.freeze()
     }
 }
+
+impl EncodeToBytesMut for BytesMut {
+    fn encode_to_bytes_mut(&self, dst: &mut impl BufMut) {
+        dst.put(self.clone());
+    }
+}

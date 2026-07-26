@@ -18,11 +18,11 @@ use tokio_util::{
 use tracing::info;
 
 use crate::{
-    Algorithm, AuthMethod, AuthRequest, BinaryPacketProtocol, ChannelOpenRequest, ChannelRequest,
-    Cipher, Codec, EncodeToBytesMut, EncryptedBinaryPacketCodec, EphemeralPublicKey,
-    Identification, Kex, KexAlgorithm, MessageNumber, Parse, RawMessage, RawMessageBuilder,
-    ServiceRequest, SharedSecretKey, SignatureAlgorithm, SigningKey, SshBytesMut, SshNameList,
-    SshString, VerifyingKey,
+    Algorithm, AuthMethod, AuthRequest, BinaryPacketProtocol, Channel, ChannelData,
+    ChannelOpenRequest, ChannelRequest, Cipher, Codec, EncodeToBytesMut,
+    EncryptedBinaryPacketCodec, EphemeralPublicKey, Identification, Kex, KexAlgorithm,
+    MessageNumber, Parse, RawMessage, RawMessageBuilder, ServiceRequest, SharedSecretKey,
+    SignatureAlgorithm, SigningKey, SshBytesMut, SshNameList, SshString, VerifyingKey,
 };
 
 pub type Aes128Ctr128BE = ctr::Ctr128BE<aes::Aes128>;
@@ -34,6 +34,7 @@ pub struct SshServer {
     codec: Framed<TcpStream, Codec>,
     cipher: Option<Aes128Ctr128BE>,
     state: SshServerState,
+    channels: Vec<Channel>,
 }
 
 #[derive(Debug)]
@@ -71,6 +72,7 @@ impl SshServerBuilder {
             codec: Framed::new(stream, Codec::Plain(BinaryPacketProtocol::new())),
             cipher: None,
             state: SshServerState::WaitForProtoVerEx,
+            channels: Vec::new(),
         }
     }
 }
@@ -149,6 +151,10 @@ impl SshServer {
                     let (channel_req, _) = ChannelRequest::parse(&raw_msg.paylaod)?;
                     self.channel_open_request(&channel_req).await?;
                 }
+                MessageNumber::SSH_MSG_CHANNEL_DATA => {
+                    let (channel_data, _) = ChannelData::parse(&raw_msg.paylaod)?;
+                    self.channel_data(&channel_data).await?;
+                }
                 _ => {
                     println!("{:#?}", raw_msg);
                     todo!();
@@ -173,34 +179,61 @@ impl SshServer {
         }
     }
 
-    pub async fn channel_open_request(&mut self, channel_req: &ChannelRequest) -> Result<()> {
-        let success_raw_msg = RawMessageBuilder::new(MessageNumber::SSH_MSG_CHANNEL_SUCCESS)
-            // クライアント側チャネル
-            .put_u32(0)
-            .build();
+    pub fn channel_mut(&mut self, recipient_channel: u32) -> Option<&mut Channel> {
+        SshServer::find_channel(&mut self.channels, recipient_channel)
+    }
 
-        self.codec.send(success_raw_msg.to_bytes()).await?;
-        info!("send: SSH_MSG_CHANNEL_SUCCESS");
+    fn find_channel(channels: &mut [Channel], recipient_channel: u32) -> Option<&mut Channel> {
+        channels
+            .iter_mut()
+            .find(|c| c.recipient_channel == recipient_channel)
+    }
+
+    pub async fn channel_data(&mut self, channel_data: &ChannelData) -> Result<()> {
+        let Self {
+            channels, codec, ..
+        } = self;
+
+        if let Some(channel) = Self::find_channel(channels, channel_data.recipient_channel) {
+            channel.process(channel_data, codec).await?;
+        }
+
+        Ok(())
+    }
+
+    pub async fn channel_open_request(&mut self, channel_req: &ChannelRequest) -> Result<()> {
+        if let Some(channel) = self.channel_mut(channel_req.recipient_channel) {
+            // channel.process(channel_req);
+
+            let success_raw_msg = RawMessageBuilder::new(MessageNumber::SSH_MSG_CHANNEL_SUCCESS)
+                // クライアント側チャネル
+                .put_u32(channel.recipient_channel)
+                .build();
+
+            self.codec.send(success_raw_msg.to_bytes()).await?;
+            info!("send: SSH_MSG_CHANNEL_SUCCESS");
+        }
 
         Ok(())
     }
 
     pub async fn channel_open_confirm(&mut self, channel_req: &ChannelOpenRequest) -> Result<()> {
+        let channel = Channel::new(channel_req.sender_channel).await;
+
         let confirm_raw_msg =
             RawMessageBuilder::new(MessageNumber::SSH_MSG_CHANNEL_OPEN_CONFIRMATION)
-                // TODO: fix
-                // .put_u32(channel_req.sender_channel)
                 // クライアント側のチャンネル
                 .put_u32(channel_req.sender_channel)
-                .put_u32(2020)
+                // ホスト側のチャンネル
+                .put_u32(channel.sender_channel)
                 .put_u32(channel_req.initial_window_size)
                 .put_u32(channel_req.maximum_packet_size)
-                // .put_ssh_string("desc")
-                // .put_ssh_string("jp")
                 .build();
 
         self.codec.send(confirm_raw_msg.to_bytes()).await?;
         info!("send: SSH_MSG_CHANNEL_OPEN_CONFIRMATION");
+
+        self.channels.push(channel);
 
         Ok(())
     }

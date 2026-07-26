@@ -1,4 +1,10 @@
+use std::{
+    io::{Read, Write, stdin, stdout},
+    process::Command,
+};
+
 use anyhow::Result;
+use pseudoterminal::CommandExt;
 use ssh_server::{BinaryPacketProtocol, SshServer, SshServerBuilder};
 use tokio::net::{TcpListener, TcpStream};
 use tokio_util::codec::Framed;
