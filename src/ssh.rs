@@ -3,22 +3,42 @@ use tokio_util::bytes::{Buf, BufMut, Bytes, BytesMut};
 
 use crate::{BytesExt, EncodeToBytesMut};
 
+// pub trait Parse {
+//     type Item;
+
+//     fn parse(src: &Self::Item) -> Result<(Self, usize)>
+//     where
+//         Self: Sized;
+
+//     fn parse_mut(src: &mut Self::Item) -> Result<Self>
+//     where
+//         Self: Sized,
+//         Self::Item: Buf,
+//     {
+//         let (res, n) = Self::parse(&src)?;
+//         src.advance(n);
+
+//         Ok(res)
+//     }
+// }
+
 pub trait Parse {
     type Item;
-
-    fn parse(src: &Self::Item) -> Result<(Self, usize)>
-    where
-        Self: Sized;
 
     fn parse_mut(src: &mut Self::Item) -> Result<Self>
     where
         Self: Sized,
-        Self::Item: Buf,
-    {
-        let (res, n) = Self::parse(&src)?;
-        src.advance(n);
+        Self::Item: Buf;
 
-        Ok(res)
+    fn parse(src: &Self::Item) -> Result<Self>
+    where
+        Self: Sized,
+        Self::Item: Buf,
+        Self::Item: Clone,
+    {
+        let mut src_cloned = src.clone();
+
+        Self::parse_mut(&mut src_cloned)
     }
 }
 
@@ -65,16 +85,26 @@ impl SshString {
 impl Parse for SshString {
     type Item = Bytes;
 
-    fn parse(src: &Self::Item) -> Result<(Self, usize)>
+    // fn parse(src: &Self::Item) -> Result<(Self, usize)>
+    // where
+    //     Self: Sized,
+    // {
+    //     let mut src = src.clone();
+
+    //     let length = src.try_get_u32()?;
+    //     let str = src.try_split_to(length as usize)?;
+
+    //     Ok((SshString { inner: str }, size_of::<u32>() + length as usize))
+    // }
+
+    fn parse_mut(src: &mut Self::Item) -> Result<Self>
     where
         Self: Sized,
     {
-        let mut src = src.clone();
-
         let length = src.try_get_u32()?;
         let str = src.try_split_to(length as usize)?;
 
-        Ok((SshString { inner: str }, size_of::<u32>() + length as usize))
+        Ok(SshString { inner: str })
     }
 }
 
@@ -119,12 +149,29 @@ impl SshNameList {
 impl Parse for SshNameList {
     type Item = Bytes;
 
-    fn parse(src: &Self::Item) -> Result<(Self, usize)>
+    // fn parse(src: &Self::Item) -> Result<(Self, usize)>
+    // where
+    //     Self: Sized,
+    // {
+    //     let mut src = src.clone();
+
+    //     let length = src.try_get_u32()?;
+
+    //     let name_list = String::from_utf8_lossy(&src.split_to(length as usize))
+    //         .split(",")
+    //         .map(String::from)
+    //         .collect::<Vec<_>>();
+
+    //     Ok((
+    //         SshNameList { name_list },
+    //         size_of::<u32>() + length as usize,
+    //     ))
+    // }
+
+    fn parse_mut(src: &mut Self::Item) -> Result<Self>
     where
         Self: Sized,
     {
-        let mut src = src.clone();
-
         let length = src.try_get_u32()?;
 
         let name_list = String::from_utf8_lossy(&src.split_to(length as usize))
@@ -132,10 +179,7 @@ impl Parse for SshNameList {
             .map(String::from)
             .collect::<Vec<_>>();
 
-        Ok((
-            SshNameList { name_list },
-            size_of::<u32>() + length as usize,
-        ))
+        Ok(SshNameList { name_list })
     }
 }
 
