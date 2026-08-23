@@ -18,47 +18,39 @@ pub enum AuthMethod {
 impl Parse for AuthRequest {
     type Item = Bytes;
 
-    fn parse(src: &Self::Item) -> anyhow::Result<(Self, usize)>
+    fn parse_mut(src: &mut Self::Item) -> anyhow::Result<Self>
     where
         Self: Sized,
     {
-        let mut src = src.clone();
+        let user_name = SshString::parse_mut(src)?.to_string();
+        let service_name = SshString::parse_mut(src)?.to_string();
+        let method = AuthMethod::parse_mut(src)?;
 
-        let user_name = SshString::parse_mut(&mut src)?.to_string();
-        let service_name = SshString::parse_mut(&mut src)?.to_string();
-        let method = AuthMethod::parse_mut(&mut src)?;
-
-        Ok((
-            AuthRequest {
-                user_name,
-                service_name,
-                method,
-            },
-            // TODO: fix or revise Parse trait
-            0,
-        ))
+        Ok(AuthRequest {
+            user_name,
+            service_name,
+            method,
+        })
     }
 }
 
 impl Parse for AuthMethod {
     type Item = Bytes;
 
-    fn parse(src: &Self::Item) -> anyhow::Result<(Self, usize)>
+    fn parse_mut(src: &mut Self::Item) -> anyhow::Result<Self>
     where
         Self: Sized,
     {
-        let mut src = src.clone();
-
-        let method = SshString::parse_mut(&mut src)?;
+        let method = SshString::parse_mut(src)?;
 
         match method.to_string().as_str() {
             "password" => {
                 let _ = src.get_u8();
-                let plain_password = SshString::parse_mut(&mut src)?.to_string();
+                let plain_password = SshString::parse_mut(src)?.to_string();
 
-                Ok((AuthMethod::Password(plain_password), 0))
+                Ok(AuthMethod::Password(plain_password))
             }
-            "none" => Ok((AuthMethod::None, 0)),
+            "none" => Ok(AuthMethod::None),
             _ => todo!(),
         }
     }

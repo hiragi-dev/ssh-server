@@ -107,7 +107,7 @@ impl SshServer {
                 MessageNumber::SSH_MSG_KEXINIT => {
                     self.client_kexinit_payload = Some(raw_msg.to_bytes());
 
-                    let (client_algorithm, _) = Algorithm::parse(&raw_msg.paylaod)?;
+                    let client_algorithm = Algorithm::parse(&raw_msg.paylaod)?;
 
                     info!(
                         "client: kex_algorithm: {:?}",
@@ -136,23 +136,23 @@ impl SshServer {
                     self.kex_exchange(&kex).await?;
                 }
                 MessageNumber::SSH_MSG_SERVICE_REQUEST => {
-                    let (service_req, _) = ServiceRequest::parse(&raw_msg.paylaod)?;
+                    let service_req = ServiceRequest::parse(&raw_msg.paylaod)?;
                     self.service_request(service_req).await?;
                 }
                 MessageNumber::SSH_MSG_USERAUTH_REQUEST => {
-                    let (auth_req, _) = AuthRequest::parse(&raw_msg.paylaod)?;
+                    let auth_req = AuthRequest::parse(&raw_msg.paylaod)?;
                     self.auth_request(auth_req).await?;
                 }
                 MessageNumber::SSH_MSG_CHANNEL_OPEN => {
-                    let (channel_open_req, _) = ChannelOpenRequest::parse(&raw_msg.paylaod)?;
+                    let channel_open_req = ChannelOpenRequest::parse(&raw_msg.paylaod)?;
                     self.channel_open_confirm(&channel_open_req).await?;
                 }
                 MessageNumber::SSH_MSG_CHANNEL_REQUEST => {
-                    let (channel_req, _) = ChannelRequest::parse(&raw_msg.paylaod)?;
+                    let channel_req = ChannelRequest::parse(&raw_msg.paylaod)?;
                     self.channel_open_request(&channel_req).await?;
                 }
                 MessageNumber::SSH_MSG_CHANNEL_DATA => {
-                    let (channel_data, _) = ChannelData::parse(&raw_msg.paylaod)?;
+                    let channel_data = ChannelData::parse(&raw_msg.paylaod)?;
                     self.channel_data(&channel_data).await?;
                 }
                 _ => {

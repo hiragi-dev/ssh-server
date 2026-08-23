@@ -25,7 +25,7 @@ impl Parse for ShellEnv {
     //             var_name,
     //             var_value,
     //         },
-    //         0,
+    //         0
     //     ))
     // }\
     fn parse_mut(src: &mut Self::Item) -> anyhow::Result<Self>

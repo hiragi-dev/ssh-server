@@ -11,21 +11,16 @@ pub struct ChannelData {
 impl Parse for ChannelData {
     type Item = Bytes;
 
-    fn parse(src: &Self::Item) -> anyhow::Result<(Self, usize)>
+    fn parse_mut(src: &mut Self::Item) -> anyhow::Result<Self>
     where
         Self: Sized,
     {
-        let mut src = src.clone();
-
         let recipient_channel = src.get_u32();
-        let data = SshString::parse_mut(&mut src)?.to_string();
+        let data = SshString::parse_mut(src)?.to_string();
 
-        Ok((
-            ChannelData {
-                recipient_channel,
-                data,
-            },
-            0,
-        ))
+        Ok(ChannelData {
+            recipient_channel,
+            data,
+        })
     }
 }

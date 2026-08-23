@@ -61,22 +61,20 @@ where
 {
     type Item = Bytes;
 
-    fn parse(src: &Self::Item) -> Result<(Self, usize)>
+    fn parse_mut(src: &mut Self::Item) -> Result<Self>
     where
         Self: Sized,
     {
-        let mut src = src.clone();
+        let parsed = SshNameList::parse(src)?;
 
-        let (parsed, n) = SshNameList::parse(&mut src)?;
-
-        Ok((parsed.name_list.iter().map(|n| n.into()).collect(), n))
+        Ok(parsed.name_list.iter().map(|n| n.into()).collect())
     }
 }
 
 impl Parse for Algorithm {
     type Item = Bytes;
 
-    fn parse(src: &Self::Item) -> Result<(Self, usize)>
+    fn parse_mut(src: &mut Self::Item) -> Result<Self>
     where
         Self: Sized,
     {
@@ -104,23 +102,20 @@ impl Parse for Algorithm {
         let first_kex_packet_follows = src.try_get_u8()? != 0;
         let _reserved = src.try_get_u32();
 
-        Ok((
-            Algorithm {
-                cookie,
-                kex_algorithms,
-                server_host_key_algorithms,
-                encryption_algorithms_client_to_server,
-                encryption_algorithms_server_to_client,
-                mac_algorithms_client_to_server,
-                mac_algorithms_server_to_client,
-                compression_algorithms_client_to_server,
-                compression_algorithms_server_to_client,
-                languages_client_to_server,
-                languages_server_to_client,
-                first_kex_packet_follows,
-            },
-            start_pos - src.remaining(),
-        ))
+        Ok(Algorithm {
+            cookie,
+            kex_algorithms,
+            server_host_key_algorithms,
+            encryption_algorithms_client_to_server,
+            encryption_algorithms_server_to_client,
+            mac_algorithms_client_to_server,
+            mac_algorithms_server_to_client,
+            compression_algorithms_client_to_server,
+            compression_algorithms_server_to_client,
+            languages_client_to_server,
+            languages_server_to_client,
+            first_kex_packet_follows,
+        })
     }
 }
 

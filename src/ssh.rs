@@ -10,7 +10,7 @@ use crate::{BytesExt, EncodeToBytesMut};
 //     where
 //         Self: Sized;
 
-//     fn parse_mut(src: &mut Self::Item) -> Result<Self>
+//     fn parse_mut(src: &mut Self::Item) Result<Self>
 //     where
 //         Self: Sized,
 //         Self::Item: Buf,

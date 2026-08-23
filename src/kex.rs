@@ -112,7 +112,7 @@ impl Kex {
     pub fn parse(src: &Bytes, agreed_algorithm: &Algorithm) -> Result<Self> {
         let mut src = src.clone();
 
-        let (client_public_key, _) = SshString::parse(&mut src)?;
+        let client_public_key = SshString::parse(&mut src)?;
 
         match &agreed_algorithm.encryption_algorithms_client_to_server[0] {
             CipherAlgorithm::Aes128Ctr => {

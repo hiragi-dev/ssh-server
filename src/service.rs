@@ -12,17 +12,15 @@ pub enum ServiceRequest {
 impl Parse for ServiceRequest {
     type Item = Bytes;
 
-    fn parse(src: &Self::Item) -> anyhow::Result<(Self, usize)>
+    fn parse_mut(src: &mut Self::Item) -> anyhow::Result<Self>
     where
         Self: Sized,
     {
-        let mut src = src.clone();
-
-        let (service_name, n) = SshString::parse(&src)?;
+        let service_name = SshString::parse(&src)?;
 
         match service_name.to_string().as_str() {
-            "ssh-userauth" => Ok((ServiceRequest::UserAuth, n)),
-            "ssh-connection" => Ok((ServiceRequest::Connection, n)),
+            "ssh-userauth" => Ok(ServiceRequest::UserAuth),
+            "ssh-connection" => Ok(ServiceRequest::Connection),
             _ => Err(anyhow!("unsupported service: {:?}", service_name)),
         }
     }
