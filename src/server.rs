@@ -223,15 +223,20 @@ impl SshServer {
         let confirm_raw_msg =
             RawMessageBuilder::new(MessageNumber::SSH_MSG_CHANNEL_OPEN_CONFIRMATION)
                 // クライアント側のチャンネル
+                // .put_u32(channel_req.sender_channel)
                 .put_u32(channel_req.sender_channel)
                 // ホスト側のチャンネル
                 .put_u32(channel.sender_channel)
+                // .put_u32(channel.sender_channel)
                 .put_u32(channel_req.initial_window_size)
                 .put_u32(channel_req.maximum_packet_size)
                 .build();
 
         self.codec.send(confirm_raw_msg.to_bytes()).await?;
-        info!("send: SSH_MSG_CHANNEL_OPEN_CONFIRMATION");
+        info!(
+            "send: SSH_MSG_CHANNEL_OPEN_CONFIRMATION by channel {:?} {:?} {:?}",
+            channel.recipient_channel, channel.sender_channel, channel_req.sender_channel
+        );
 
         self.channels.push(channel);
 

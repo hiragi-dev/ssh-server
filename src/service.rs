@@ -16,7 +16,7 @@ impl Parse for ServiceRequest {
     where
         Self: Sized,
     {
-        let service_name = SshString::parse(&src)?;
+        let service_name = SshString::parse_mut(src)?;
 
         match service_name.to_string().as_str() {
             "ssh-userauth" => Ok(ServiceRequest::UserAuth),

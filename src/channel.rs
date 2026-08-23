@@ -190,26 +190,11 @@ impl Parse for ChannelType {
 impl Parse for ChannelOpenType {
     type Item = Bytes;
 
-    // fn parse(src: &Self::Item) -> anyhow::Result<(Self, usize)>
-    // where
-    //     Self: Sized,
-    // {
-    //     let mut src = src.clone();
-
-    //     let method = SshString::parse_mut(&mut src)?;
-
-    //     match method.to_string().as_str() {
-    //         // TODO: parse -> parse_mutの導出が逆
-    //         "session" => Ok((ChannelOpenType::Session, 7 + 4)),
-    //         e => Err(anyhow!("unsupported channel type {}", e)),
-    //     }
-    // }
-
     fn parse_mut(src: &mut Self::Item) -> anyhow::Result<Self>
     where
         Self: Sized,
     {
-        let method = SshString::parse(src)?;
+        let method = SshString::parse_mut(src)?;
 
         match method.to_string().as_str() {
             // TODO: parse -> parse_mutの導出が逆
