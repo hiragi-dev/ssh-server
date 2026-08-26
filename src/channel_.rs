@@ -9,6 +9,8 @@ use std::{
     sync::atomic::{AtomicU32, Ordering},
 };
 use tokio::io::AsyncWrite;
+use tokio::sync::mpsc::WeakUnboundedSender;
+use tokio::sync::mpsc::error::SendError;
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::TcpStream,
@@ -35,15 +37,11 @@ pub struct Channel {
 
 pub enum ChannelMode {
     None,
-    Shell {
-        buffer: Vec<String>,
-        reader: Box<dyn Read>,
-        writer: Box<dyn Write + 'static>,
-    },
+    Shell { writer: Box<dyn Write + 'static> },
 }
 
 impl Channel {
-    pub async fn new(recipient_channel: u32) -> Self {
+    pub async fn new(recipient_channel: u32, codec_tx: UnboundedSender<Bytes>) -> Self {
         let sender_channel = CHANNEL_NUMBER.fetch_add(1, Ordering::SeqCst);
 
         let pty_system = NativePtySystem::default();
@@ -63,28 +61,47 @@ impl Channel {
         let mut reader = pair.master.try_clone_reader().unwrap();
         let mut writer = pair.master.take_writer().unwrap();
 
+        tokio::spawn(async move {
+            let mut buffer = [0u8; 1024];
+            loop {
+                match reader.read(&mut buffer) {
+                    Ok(0) => break, // EOF
+                    Ok(n) => {
+                        println!("-->{:?}", String::from_utf8_lossy(&buffer[..n]));
+                        Channel::send(
+                            recipient_channel,
+                            Bytes::copy_from_slice(&buffer[..n]),
+                            &codec_tx,
+                        )
+                        .await
+                        .unwrap();
+                    }
+                    Err(e) => {
+                        eprintln!("Error reading from PTY: {}", e);
+                        break;
+                    }
+                }
+            }
+        });
+
         Channel {
             sender_channel,
             recipient_channel,
-            mode: ChannelMode::Shell {
-                buffer: Vec::new(),
-                reader,
-                writer,
-            },
+            mode: ChannelMode::Shell { writer },
         }
     }
 
     pub async fn send(
         recipient_channel: u32,
         payload: Bytes,
-        codec: &mut Framed<TcpStream, Codec>,
+        codec_tx: &UnboundedSender<Bytes>,
     ) -> Result<()> {
         let raw_msg = RawMessageBuilder::new(MessageNumber::SSH_MSG_CHANNEL_DATA)
             .put_u32(recipient_channel)
             .put_ssh_string(payload)
             .build();
 
-        codec.send(raw_msg.to_bytes()).await?;
+        codec_tx.send(raw_msg.to_bytes())?;
 
         Ok(())
     }
@@ -92,54 +109,11 @@ impl Channel {
     pub async fn process(
         &mut self,
         data: &ChannelData,
-        codec: &mut Framed<TcpStream, Codec>,
+        // codec: &mut Framed<TcpStream, Codec>,
     ) -> Result<()> {
         match &mut self.mode {
-            ChannelMode::Shell {
-                buffer,
-                reader,
-                writer,
-            } => {
-                buffer.push(data.data.clone());
-
-                // echo back
-                match data.data.clone().as_str() {
-                    "\r" => {
-                        Channel::send(self.recipient_channel, Bytes::from("\r\n"), codec).await?;
-
-                        buffer.push("\n".to_string());
-
-                        writer.write_all(buffer.join("").as_bytes()).unwrap();
-                        writer.flush().unwrap();
-
-                        std::thread::sleep(std::time::Duration::from_millis(300));
-
-                        // println!("==={:#?}", &output);
-                        let mut buf = [0; 1024 * 10];
-                        let n = reader.read(&mut buf).unwrap();
-
-                        println!("{:?}", String::from_utf8_lossy(&buf[..n]));
-
-                        buf[n] = b'\r';
-                        buf[n + 1] = b'\n';
-
-                        Channel::send(
-                            self.recipient_channel,
-                            BytesMut::from(&buf[..n]).into(),
-                            codec,
-                        )
-                        .await?;
-
-                        buffer.clear();
-                    }
-                    c => {
-                        let c = c.to_string();
-
-                        Channel::send(self.recipient_channel, Bytes::from(c), codec).await?;
-                    }
-                }
-
-                println!("{:?}", buffer);
+            ChannelMode::Shell { writer } => {
+                writer.write_all(&data.data)?;
             }
             _ => {}
         }

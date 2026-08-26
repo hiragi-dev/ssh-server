@@ -9,6 +9,7 @@ use sha2::{Digest, Sha256};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::TcpStream,
+    sync::mpsc::{self, UnboundedReceiver, UnboundedSender},
 };
 use tokio_stream::StreamExt;
 use tokio_util::{
@@ -32,6 +33,8 @@ pub struct SshServer {
     client_kexinit_payload: Option<Bytes>,
     algorithm: Algorithm,
     codec: Framed<TcpStream, Codec>,
+    codec_rx: UnboundedReceiver<Bytes>,
+    codec_tx: UnboundedSender<Bytes>,
     cipher: Option<Aes128Ctr128BE>,
     state: SshServerState,
     channels: Vec<Channel>,
@@ -64,12 +67,16 @@ impl SshServerBuilder {
         let softwareversion = "0.0"; // manually increment
         let identification = Identification::new(protoversion, softwareversion);
 
+        let (codec_tx, mut codec_rx) = mpsc::unbounded_channel::<Bytes>();
+
         SshServer {
             server_identification: identification,
             client_identification: None,
             client_kexinit_payload: None,
             algorithm: Algorithm::default(),
             codec: Framed::new(stream, Codec::Plain(BinaryPacketProtocol::new())),
+            codec_tx,
+            codec_rx,
             cipher: None,
             state: SshServerState::WaitForProtoVerEx,
             channels: Vec::new(),
@@ -89,79 +96,86 @@ impl SshServer {
                 continue;
             }
 
-            let mut packet: BytesMut = self
-                .codec
-                .next()
-                .await
-                .context("failed to read binary packet for some reasons")??
-                .into();
+            println!("=== SELECT ===");
 
-            if let Some(cipher) = self.cipher.as_mut() {
-                cipher.apply_keystream(&mut packet);
+            tokio::select! {
+                codec_rx = self.codec_rx.recv() => {
+                    if let Some(packet) = codec_rx {
+                        self.codec.send(packet).await?;
+                    }
+                }
+                packet_fut = self.codec.next() => {
+                    let mut packet = packet_fut.context("failed to read binary packet for some reasons")??;
+                    let mut packet = BytesMut::from(packet);
+                    if let Some(cipher) = self.cipher.as_mut() {
+                        cipher.apply_keystream(&mut packet);
+                    }
+
+                    let raw_msg = RawMessage::parse(&packet.freeze())?;
+                    info!("recv: {:?}", raw_msg.message_number);
+
+                    match raw_msg.message_number {
+                        MessageNumber::SSH_MSG_KEXINIT => {
+                            self.client_kexinit_payload = Some(raw_msg.to_bytes());
+
+                            let client_algorithm = Algorithm::parse(&raw_msg.paylaod)?;
+
+                            info!(
+                                "client: kex_algorithm: {:?}",
+                                client_algorithm.kex_algorithms[0]
+                            );
+
+                            info!(
+                                "client: server_host_key_algorithm: {:?}",
+                                client_algorithm.server_host_key_algorithms[0]
+                            );
+
+                            info!(
+                                "client: encryption_algorithms_client_to_server: {:?}",
+                                client_algorithm.encryption_algorithms_client_to_server[0]
+                            );
+
+                            info!(
+                                "client: encryption_algorithms_server_to_client: {:?}",
+                                client_algorithm.encryption_algorithms_server_to_client[0]
+                            );
+
+                            self.algorithm_negotiation(&client_algorithm).await?;
+                        }
+                        MessageNumber::SSH_MSG_KEX_ECDH_INIT => {
+                            let kex = Kex::parse(&raw_msg.paylaod, &self.algorithm)?;
+                            self.kex_exchange(&kex).await?;
+                        }
+                        MessageNumber::SSH_MSG_SERVICE_REQUEST => {
+                            let service_req = ServiceRequest::parse(&raw_msg.paylaod)?;
+                            self.service_request(service_req).await?;
+                        }
+                        MessageNumber::SSH_MSG_USERAUTH_REQUEST => {
+                            let auth_req = AuthRequest::parse(&raw_msg.paylaod)?;
+                            self.auth_request(auth_req).await?;
+                        }
+                        MessageNumber::SSH_MSG_CHANNEL_OPEN => {
+                            let channel_open_req = ChannelOpenRequest::parse(&raw_msg.paylaod)?;
+                            self.channel_open_confirm(&channel_open_req).await?;
+                        }
+                        MessageNumber::SSH_MSG_CHANNEL_REQUEST => {
+                            let channel_req = ChannelRequest::parse(&raw_msg.paylaod)?;
+                            self.channel_open_request(&channel_req).await?;
+                        }
+                        MessageNumber::SSH_MSG_CHANNEL_DATA => {
+                            let channel_data = ChannelData::parse(&raw_msg.paylaod)?;
+                            self.channel_data(&channel_data).await?;
+                        }
+                        _ => {
+                            println!("==>{:#?}", raw_msg);
+                            todo!();
+                        }
+                    }
+                }
             }
-
-            let raw_msg = RawMessage::parse(&packet.freeze())?;
-            info!("recv: {:?}", raw_msg.message_number);
-
-            match raw_msg.message_number {
-                MessageNumber::SSH_MSG_KEXINIT => {
-                    self.client_kexinit_payload = Some(raw_msg.to_bytes());
-
-                    let client_algorithm = Algorithm::parse(&raw_msg.paylaod)?;
-
-                    info!(
-                        "client: kex_algorithm: {:?}",
-                        client_algorithm.kex_algorithms[0]
-                    );
-
-                    info!(
-                        "client: server_host_key_algorithm: {:?}",
-                        client_algorithm.server_host_key_algorithms[0]
-                    );
-
-                    info!(
-                        "client: encryption_algorithms_client_to_server: {:?}",
-                        client_algorithm.encryption_algorithms_client_to_server[0]
-                    );
-
-                    info!(
-                        "client: encryption_algorithms_server_to_client: {:?}",
-                        client_algorithm.encryption_algorithms_server_to_client[0]
-                    );
-
-                    self.algorithm_negotiation(&client_algorithm).await?;
-                }
-                MessageNumber::SSH_MSG_KEX_ECDH_INIT => {
-                    let kex = Kex::parse(&raw_msg.paylaod, &self.algorithm)?;
-                    self.kex_exchange(&kex).await?;
-                }
-                MessageNumber::SSH_MSG_SERVICE_REQUEST => {
-                    let service_req = ServiceRequest::parse(&raw_msg.paylaod)?;
-                    self.service_request(service_req).await?;
-                }
-                MessageNumber::SSH_MSG_USERAUTH_REQUEST => {
-                    let auth_req = AuthRequest::parse(&raw_msg.paylaod)?;
-                    self.auth_request(auth_req).await?;
-                }
-                MessageNumber::SSH_MSG_CHANNEL_OPEN => {
-                    let channel_open_req = ChannelOpenRequest::parse(&raw_msg.paylaod)?;
-                    self.channel_open_confirm(&channel_open_req).await?;
-                }
-                MessageNumber::SSH_MSG_CHANNEL_REQUEST => {
-                    let channel_req = ChannelRequest::parse(&raw_msg.paylaod)?;
-                    self.channel_open_request(&channel_req).await?;
-                }
-                MessageNumber::SSH_MSG_CHANNEL_DATA => {
-                    let channel_data = ChannelData::parse(&raw_msg.paylaod)?;
-                    self.channel_data(&channel_data).await?;
-                }
-                _ => {
-                    println!("{:#?}", raw_msg);
-                    todo!();
-                }
-            }
-            // }
         }
+
+        println!("## LOOP END");
     }
 
     pub fn checked_transition(&mut self) -> Result<()> {
@@ -195,7 +209,7 @@ impl SshServer {
         } = self;
 
         if let Some(channel) = Self::find_channel(channels, channel_data.recipient_channel) {
-            channel.process(channel_data, codec).await?;
+            channel.process(channel_data).await?;
         }
 
         Ok(())
@@ -218,7 +232,7 @@ impl SshServer {
     }
 
     pub async fn channel_open_confirm(&mut self, channel_req: &ChannelOpenRequest) -> Result<()> {
-        let channel = Channel::new(channel_req.sender_channel).await;
+        let channel = Channel::new(channel_req.sender_channel, self.codec_tx.clone()).await;
 
         let confirm_raw_msg =
             RawMessageBuilder::new(MessageNumber::SSH_MSG_CHANNEL_OPEN_CONFIRMATION)

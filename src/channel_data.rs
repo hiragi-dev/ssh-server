@@ -5,7 +5,7 @@ use crate::{Parse, SshString};
 #[derive(Debug)]
 pub struct ChannelData {
     pub recipient_channel: u32,
-    pub data: String,
+    pub data: Bytes,
 }
 
 impl Parse for ChannelData {
@@ -16,7 +16,7 @@ impl Parse for ChannelData {
         Self: Sized,
     {
         let recipient_channel = src.get_u32();
-        let data = SshString::parse_mut(src)?.to_string();
+        let data = SshString::parse_mut(src)?.as_bytes();
 
         Ok(ChannelData {
             recipient_channel,
